@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pump House Commander</title>
+<meta name="claude:search" content="An irrigation management simulator game by Anoopraj. The player runs 44 pump houses, pumps water to fields, services and repairs pumps, and arranges operator duty across shifts. Bright water-themed dashboard with a station grid.">
+<style>
+:root{--bg:#e8f6f8;--card:#fff;--tx:#0d2b36;--mu:#527080;--ac:#0077a8;--on:#fff;--ok:#2e9e5b;--warn:#c98300;--bad:#d33a3a;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#07181f;--card:#10272f;--tx:#e4f4f8;--mu:#8fb0bd;--ac:#1791c4;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#07181f;--card:#10272f;--tx:#e4f4f8;--mu:#8fb0bd;--ac:#1791c4;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px system-ui,sans-serif}
+main{max-width:920px;margin:auto;padding:12px}
+button,select{font:inherit;border:0;border-radius:10px;padding:9px 13px;background:var(--ac);color:var(--on);cursor:pointer}
+button:disabled{opacity:.4}
+.card{background:var(--card);border-radius:14px;padding:12px;margin:10px 0;box-shadow:0 2px 8px #0002}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
+.stats .card{margin:0;text-align:center}b.big{display:block;font-size:20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:6px}
+.st{position:relative;overflow:hidden;background:var(--card);color:var(--tx);border:3px solid var(--ok);padding:6px 2px;height:78px;font-size:12px}
+.st i{position:absolute;left:0;right:0;bottom:0;background:#28a8e055;transition:height .6s}
+.st span{position:relative;display:block}
+.st.warn{border-color:var(--warn)}.st.bad{border-color:var(--bad)}.st.sel{outline:3px solid var(--tx)}
+.spin{display:inline-block;animation:s 1s linear infinite}@keyframes s{to{transform:rotate(360deg)}}
+.over{position:fixed;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:16px;background:linear-gradient(#0a7bb0,#063a52);color:#fff;text-align:center;overflow:auto}
+.over div{max-width:430px;margin:auto}.over button{background:#fff;color:#063a52;font-weight:700;margin:4px}
+.drop{font-size:64px;animation:f 2s ease-in-out infinite alternate}@keyframes f{to{transform:translateY(-14px)}}
+.op{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid #8884}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="over" id="over"></div>
+<main>
+<div class="row"><h2 style="margin:4px 0;flex:1">💧 Pump House Commander</h2><button id="snd">🔊</button><button id="help">❓</button></div>
+<div class="stats" id="stats"></div>
+<div class="card row"><button data-tab="map">🏠 Stations</button><button data-tab="duty">👷 Duty roster</button><button id="auto">⚡ Auto assign</button><button id="next" style="background:var(--ok)">▶ Run shift</button></div>
+<div class="card" id="log" aria-live="polite"></div>
+<section id="map"><div class="card" id="panel">Tap a pump house to manage it.</div><div class="grid" id="grid"></div></section>
+<section id="duty" class="card" hidden></section>
+<p style="text-align:center;color:var(--mu)">Game developed by Anoopraj</p>
+</main>
+<script>
+const $=id=>document.getElementById(id),SH=['🌅 Morning','🌇 Evening','🌙 Night'],WX={Sunny:['☀️',13],Cloudy:['⛅',8],Rain:['🌧️',-14],Heatwave:['🔥',19]};
+const NAMES='Anil Biju Deepa Faisal Gopi Hari Jaya Kiran Latha Manoj Nisha Omana Prakash Rajan Saji Thomas Usha Vinod Yusuf Bindu Suresh Meera Joseph Ravi'.split(' ');
+let G,sel=-1,mute=false,ac;
+const R=(a,b)=>a+Math.floor(Math.random()*(b-a+1));
+function fresh(){return{t:0,cash:60000,wx:'Sunny',jobs:4,msg:'Welcome! Arrange duty, assign operators, then run the shift.',over:false,
+s:Array.from({length:44},()=>({w:R(35,75),h:R(55,100),op:-1,on:false,fix:false})),
+o:NAMES.map((n,i)=>({n,f:0,d:i<12}))}}
+function beep(f,d=.12){if(mute)return;try{ac=ac||new AudioContext();const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;g.gain.value=.06;o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+d)}catch(e){}}
+function save(){try{localStorage.setItem('phc',JSON.stringify(G))}catch(e){}}
+const load=()=>{try{return JSON.parse(localStorage.getItem('phc'))}catch(e){return null}};
+const count=i=>G.s.filter(s=>s.op===i).length;
+const crop=()=>Math.round(G.s.reduce((a,s)=>a+(s.w>=40&&s.w<=85?100:s.w>=20&&s.w<=95?60:10),0)/44);
+const running=s=>s.on&&s.op>=0&&s.h>0&&!s.fix;
+
+function render(){
+const day=Math.floor(G.t/3)+1;
+$('stats').innerHTML=[['Day / shift',`${Math.min(day,10)}/10 ${SH[G.t%3]}`],['Weather',WX[G.wx][0]+' '+G.wx],['Budget','₹'+G.cash.toLocaleString('en-IN')],['Crop health',crop()+'%'],['Pumps running',G.s.filter(running).length+'/44'],['Repair crews free',G.jobs+'/4']].map(([a,b])=>`<div class="card">${a}<b class="big">${b}</b></div>`).join('');
+$('log').textContent=G.msg;
+$('grid').innerHTML=G.s.map((s,i)=>`<button class="st ${s.h<=0||s.w<20||s.w>95?'bad':s.h<40||s.w<40||s.w>85?'warn':''} ${i===sel?'sel':''}" data-st="${i}" aria-label="Pump house ${i+1}, water ${s.w} percent, condition ${s.h} percent"><i style="height:${s.w}%"></i><span><b>PH-${i+1}</b></span><span>${s.fix?'🔧':s.h<=0?'💥':running(s)?'<span class="spin">⚙️</span>':'⏸️'}${s.op>=0?'👷':''}</span><span>💧${s.w}%</span></button>`).join('');
+const s=G.s[sel];
+if(s)$('panel').innerHTML=`<b>Pump House ${sel+1}</b> · 💧 Water ${s.w}% · 🛠️ Condition ${s.h}%${s.fix?' · under repair':''}
+<div class="row" style="margin-top:8px"><select id="opsel" aria-label="Operator"><option value="-1">No operator</option>${G.o.map((o,i)=>o.d&&(count(i)<2||s.op===i)?`<option value="${i}" ${s.op===i?'selected':''}>${o.n} (tired ${o.f}%)</option>`:'').join('')}</select>
+<button data-act="pump" ${s.op<0||s.h<=0||s.fix?'disabled':''}>${s.on?'⏹ Stop pump':'▶ Start pump'}</button>
+<button data-act="service" ${!G.jobs||s.fix||s.h<=0||s.h>80?'disabled':''}>🧰 Service ₹800</button>
+<button data-act="repair" ${!G.jobs||s.fix||s.h>0?'disabled':''}>🔧 Repair ₹2500</button></div>`;
+else $('panel').textContent='Tap a pump house to manage it. Keep water between 40% and 85%.';
+$('duty').innerHTML=`<div class="row"><b style="flex:1">On duty: ${G.o.filter(o=>o.d).length}/24 (each handles 2 pump houses)</b><button data-act="rota">🔄 Pick 12 freshest</button></div>`+G.o.map((o,i)=>`<div class="op"><span style="flex:1">👷 ${o.n}<br><small>Stations: ${G.s.map((s,k)=>s.op===i?'PH-'+(k+1):'').filter(Boolean).join(', ')||'none'}</small></span><meter min="0" max="100" high="70" optimum="0" low="40" value="${o.f}" title="Tiredness"></meter><button data-duty="${i}" ${!o.d&&o.f>=90?'disabled':''}>${o.d?'On duty':'Resting'}</button></div>`).join('');
+}
+function offDuty(i){G.o[i].d=false;G.s.forEach(s=>{if(s.op===i){s.op=-1;s.on=false}})}
+function autoAssign(){
+G.s.forEach(s=>{s.op=-1;s.on=false});
+const ops=G.o.map((o,i)=>i).filter(i=>G.o[i].d).sort((a,b)=>G.o[a].f-G.o[b].f);
+const need=G.s.filter(s=>s.h>0&&!s.fix&&s.w<(G.wx==='Rain'?35:65)).sort((a,b)=>a.w-b.w);
+need.slice(0,ops.length*2).forEach((s,k)=>{s.op=ops[k%ops.length];s.on=true});
+G.msg=`Assigned ${Math.min(need.length,ops.length*2)} of ${need.length} pump houses needing water.`;
+}
+function runShift(){
+let cost=G.o.filter(o=>o.d).length*300,broke=0;
+G.s.forEach(s=>{
+const run=running(s);
+s.w=Math.max(0,Math.min(100,s.w-WX[G.wx][1]-R(0,4)+(run?28:0)));
+if(run){cost+=400;s.h=Math.max(0,s.h-R(3,7));if(Math.random()<(s.h<40?.15:.01))s.h=0;if(s.h===0){s.on=false;broke++}}
+s.fix=false;
+});
+const income=G.s.filter(s=>s.w>=40&&s.w<=85).length*300;
+G.cash+=income-cost;
+G.o.forEach((o,i)=>{o.f=Math.max(0,Math.min(100,o.f+(o.d?(count(i)?18:6):-30)));if(o.f>=100)offDuty(i)});
+G.t++;G.jobs=4;
+const r=Math.random();G.wx=r<.5?'Sunny':r<.7?'Cloudy':r<.88?'Rain':'Heatwave';
+G.msg=`Shift done: earned ₹${income}, spent ₹${cost}.`+(broke?` ⚠️ ${broke} pump(s) broke down!`:'');
+if(Math.random()<.08){G.s.forEach(s=>{if(Math.random()<.3)s.on=false});G.msg+=' ⚡ Power cut! Some pumps tripped, restart them.'}
+beep(broke?180:660,.2);
+const c=crop();
+if(G.cash<0||c<35||G.t>=30){G.over=true;end(c)}
+}
+function overlay(h){$('over').innerHTML='<div>'+h+'</div>';$('over').hidden=false}
+function end(c){const win=G.cash>=0&&c>=60&&G.t>=30;beep(win?880:150,.6);
+overlay(`<div class="drop">${win?'🏆':'🥀'}</div><h1>${win?'Harvest saved!':'Season lost'}</h1><p>Crop health ${c}% · Budget ₹${G.cash}<br>Score: ${Math.max(0,c*100+Math.round(G.cash/100))}</p><button data-act="new">Play again</button>`)}
+function title(){const old=load();
+overlay(`<div class="drop">💧</div><h1>Pump House Commander</h1><p>44 pump houses. 24 operators. One harvest season.</p><h2>🎮 Game developed by Anoopraj</h2><button data-act="new">New game</button>${old&&!old.over?'<button data-act="cont">Continue</button>':''}<button data-act="how">How to play</button>`)}
+function help(){overlay(`<h2>How to play</h2><p style="text-align:left">1. Put rested operators on duty.<br>2. Tap <b>Auto assign</b>, or choose operators station by station.<br>3. Service worn pumps and repair broken ones (4 crews per shift).<br>4. Tap <b>Run shift</b>.<br><br>Fields with 40–85% water earn money. Rest tired operators. Survive 10 days with crop health of 60% or more. You lose if the budget goes below zero or crop health drops under 35%.</p><button data-act="${G?'close':'title'}">Got it</button>`)}
+
+document.addEventListener('click',e=>{
+const b=e.target.closest('button');if(!b)return;const d=b.dataset;beep(440,.05);
+if(d.act==='new'){G=fresh();sel=-1;$('over').hidden=true}
+else if(d.act==='cont'){G=load();$('over').hidden=true}
+else if(d.act==='how'){G=null;help();return}
+else if(d.act==='title'){title();return}
+else if(d.act==='close'){if(G.over){end(crop());return}$('over').hidden=true}
+else if(b.id==='help'){help();return}
+else if(b.id==='snd'){mute=!mute;b.textContent=mute?'🔇':'🔊';return}
+else if(d.tab){$('map').hidden=d.tab!=='map';$('duty').hidden=d.tab!=='duty';return}
+else if(d.st){sel=+d.st}
+else if(d.duty){const i=+d.duty;G.o[i].d?offDuty(i):G.o[i].d=true}
+else if(b.id==='auto')autoAssign();
+else if(b.id==='next')runShift();
+else if(d.act==='rota'){const top=G.o.map((o,i)=>i).sort((a,b)=>G.o[a].f-G.o[b].f).slice(0,12);G.o.forEach((o,i)=>top.includes(i)?o.d=true:offDuty(i))}
+else{const s=G.s[sel];if(d.act==='pump')s.on=!s.on;
+if(d.act==='service'){G.cash-=800;G.jobs--;s.h=100;s.fix=true}
+if(d.act==='repair'){G.cash-=2500;G.jobs--;s.h=80;s.fix=true}}
+save();render();
+});
+document.addEventListener('change',e=>{if(e.target.id!=='opsel')return;const s=G.s[sel];s.op=+e.target.value;s.on=s.op>=0&&s.h>0;save();render()});
+title();
+</script>
+</body>
+</html>
